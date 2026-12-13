@@ -20,4 +20,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # Install the rust-toolchain.toml toolchain and its components once, up
+      # front. Left to the rustup proxy, vibe-check's parallel checks each try
+      # to install the missing components at the same time and race.
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
       - uses: getkono/vibe-check@decf322ee2615905e007f62b74ebf421f0c61968 # v0.2.0-rc.1
