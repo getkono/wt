@@ -433,7 +433,10 @@ impl TestRepo {
     /// Builds the standard fixture inside `dir`, passing `init_args` to
     /// `git init`.
     fn init_with(dir: TempDir, init_args: &[&str]) -> TestRepo {
-        let root = dir.path().join("repo");
+        // Git reports resolved paths, so a temp dir reached through a symlink
+        // would never compare equal to them.
+        let root = dir.path().canonicalize().expect("resolve temp dir");
+        let root = root.join("repo");
         std::fs::create_dir_all(&root).expect("mkdir repo");
         run_git(&root, &[&["init", "-q", "-b", "main"], init_args].concat());
         std::fs::write(root.join("README.md"), "init\n").expect("write readme");
