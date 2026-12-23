@@ -870,4 +870,22 @@ mod tests {
             "refs/heads/no-such-target"
         ));
     }
+
+    #[test]
+    fn content_merges_are_detected_in_a_sha256_repo() {
+        let repo = TestRepo::init_sha256();
+        topic(&repo, "feat", &[("a.txt", "one\n"), ("b.txt", "b\n")]);
+        assert!(!merged(&repo, "feat"));
+        // The target moves on first, so no commit of its has the tip's tree.
+        repo.write("other.txt", "o\n");
+        repo.commit_all("main moves on");
+        squash(&repo, "feat");
+        assert!(merged(&repo, "feat"));
+        // Once main edits the line, only the squash commit's diff matches.
+        repo.write("a.txt", "two\n");
+        repo.commit_all("main edits a");
+        assert!(merged(&repo, "feat"));
+        topic(&repo, "unmerged", &[("c.txt", "c\n")]);
+        assert!(!merged(&repo, "unmerged"));
+    }
 }

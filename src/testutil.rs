@@ -418,11 +418,24 @@ impl TestRepo {
         crate::util::reflink::is_supported(dir.path()).then(|| Self::init_in(dir))
     }
 
+    /// Initializes a repo like [`init`](Self::init), but whose objects are
+    /// named by SHA-256 instead of SHA-1. Needs git 2.29 or later.
+    pub(crate) fn init_sha256() -> TestRepo {
+        let dir = tempfile::tempdir().expect("tempdir");
+        Self::init_with(dir, &["--object-format=sha256"])
+    }
+
     /// Builds the standard fixture inside an already-chosen temp directory.
     fn init_in(dir: TempDir) -> TestRepo {
+        Self::init_with(dir, &[])
+    }
+
+    /// Builds the standard fixture inside `dir`, passing `init_args` to
+    /// `git init`.
+    fn init_with(dir: TempDir, init_args: &[&str]) -> TestRepo {
         let root = dir.path().join("repo");
         std::fs::create_dir_all(&root).expect("mkdir repo");
-        run_git(&root, &["init", "-q", "-b", "main"]);
+        run_git(&root, &[&["init", "-q", "-b", "main"], init_args].concat());
         std::fs::write(root.join("README.md"), "init\n").expect("write readme");
         run_git(&root, &["add", "-A"]);
         run_git(&root, &["commit", "-q", "-m", "init"]);
@@ -470,6 +483,14 @@ impl TestRepo {
     pub(crate) fn commit_all(&self, message: &str) {
         run_git(&self.root, &["add", "-A"]);
         run_git(&self.root, &["commit", "-q", "-m", message]);
+    }
+
+    /// Moves every object into a pack, every ref into `packed-refs`, and writes
+    /// a commit-graph, so later reads cannot be served by loose files.
+    pub(crate) fn pack_everything(&self) {
+        run_git(&self.root, &["pack-refs", "--all"]);
+        run_git(&self.root, &["repack", "-q", "-a", "-d"]);
+        run_git(&self.root, &["commit-graph", "write", "--reachable"]);
     }
 
     /// Adds a submodule at `path` sourced from a throwaway sibling repo, commits

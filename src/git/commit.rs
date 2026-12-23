@@ -157,4 +157,32 @@ mod tests {
         // An invalid start yields nothing.
         assert!(recent_commits(r.gix(), "not-hex", 7, 5).is_empty());
     }
+
+    #[test]
+    fn reads_sha256_commits_loose_and_packed() {
+        let repo = TestRepo::init_sha256();
+        repo.write("a.txt", "1\n");
+        repo.commit_all("second");
+        let oid = head_oid(&repo);
+        assert_eq!(oid.len(), 64);
+        let check = || {
+            let r = Repo::discover(repo.root()).unwrap();
+            let info = commit_info(r.gix(), &oid, 7).unwrap();
+            assert_eq!(info.hash, oid[..7]);
+            assert_eq!(info.subject, "second");
+            assert_eq!(info.author, "wt Test");
+            // An abbreviation may be as long as the whole id.
+            assert_eq!(commit_info(r.gix(), &oid, 64).unwrap().hash, oid);
+            let subjects: Vec<_> = recent_commits(r.gix(), &oid, 7, 5)
+                .into_iter()
+                .map(|c| c.subject)
+                .collect();
+            assert_eq!(subjects, ["second", "init"]);
+        };
+        check();
+        // Packs, their indexes, and the commit-graph each store ids in their
+        // own format, so read the same commits back from those alone.
+        repo.pack_everything();
+        check();
+    }
 }

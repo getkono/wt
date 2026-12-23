@@ -1,7 +1,12 @@
 //! Ref and branch reads via `gix` (spec §4): local branch listing, upstream
-//! resolution, ref resolution, and default-branch resolution.
+//! resolution, ref resolution, and default-branch resolution. The one read that
+//! falls back to the `git` CLI is an abbreviated SHA-256 id, which `gix` cannot
+//! look up (see [`resolve_abbreviated_sha256`]).
+
+use gix::ObjectId;
 
 use crate::error::{Error, Result};
+use crate::git::cli::{GitCli, RealGit};
 
 /// The configured upstream of a local branch.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,9 +99,38 @@ pub(crate) fn validate_branch_name(name: &str) -> std::result::Result<(), String
 
 /// Resolves a revspec to an object id (hex), or `None` if it does not resolve.
 pub(crate) fn resolve_hex(repo: &gix::Repository, spec: &str) -> Option<String> {
-    repo.rev_parse_single(spec)
-        .ok()
-        .map(|id| id.detach().to_string())
+    resolve_id(repo, spec).map(|id| id.to_string())
+}
+
+/// Resolves a revspec to an object id, or `None` if it does not resolve.
+fn resolve_id(repo: &gix::Repository, spec: &str) -> Option<ObjectId> {
+    if let Ok(id) = repo.rev_parse_single(spec) {
+        return Some(id.detach());
+    }
+    resolve_abbreviated_sha256(repo, spec)
+}
+
+/// Resolves through `git` a revspec that `gix` could not, in a SHA-256
+/// repository only.
+///
+/// `gix` 0.85 takes any abbreviated id of 40 digits or fewer for a SHA-1 one,
+/// so in a SHA-256 repository it never matches an object. A fully-qualified ref
+/// holds no abbreviated id and an unresolved one is simply absent — the common
+/// miss — so it costs no subprocess.
+fn resolve_abbreviated_sha256(repo: &gix::Repository, spec: &str) -> Option<ObjectId> {
+    if repo.object_hash() != gix::hash::Kind::Sha256
+        || spec.starts_with("refs/")
+        || spec.starts_with('-')
+    {
+        return None;
+    }
+    let dir = repo.workdir().unwrap_or_else(|| repo.git_dir());
+    // `^{object}` makes git check that the object exists, as `gix` does.
+    let spec = format!("{spec}^{{object}}");
+    let out = RealGit
+        .run(dir, &["rev-parse", "--verify", "--quiet", &spec])
+        .ok()?;
+    ObjectId::from_hex(out.trim().as_bytes()).ok()
 }
 
 /// Resolves the configured upstream of `branch`, or `None` if none is set.
@@ -124,10 +158,10 @@ pub(crate) fn upstream_of(repo: &gix::Repository, branch: &str) -> Option<Upstre
 /// `a` is an ancestor of `b` exactly when their best merge base is `a` itself;
 /// this also yields `true` when `a == b`, matching `git merge-base --is-ancestor`.
 pub(crate) fn is_ancestor(repo: &gix::Repository, a: &str, b: &str) -> bool {
-    let Some(a_id) = repo.rev_parse_single(a).ok().map(|id| id.detach()) else {
+    let Some(a_id) = resolve_id(repo, a) else {
         return false;
     };
-    let Some(b_id) = repo.rev_parse_single(b).ok().map(|id| id.detach()) else {
+    let Some(b_id) = resolve_id(repo, b) else {
         return false;
     };
     repo.merge_base(a_id, b_id)
@@ -395,5 +429,47 @@ mod tests {
             "refs/heads/main",
             "refs/heads/unrelated"
         ));
+    }
+
+    #[test]
+    fn resolves_refs_and_ancestry_in_a_sha256_repo() {
+        let repo = TestRepo::init_sha256();
+        let main = repo.git(&["rev-parse", "HEAD"]).trim().to_string();
+        repo.git(&["checkout", "-q", "-b", "topic"]);
+        repo.write("t.txt", "1\n");
+        repo.commit_all("topic work");
+        repo.git(&["update-ref", "refs/remotes/origin/main", &main]);
+        repo.git(&[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ]);
+        repo.git(&["config", "branch.main.remote", "origin"]);
+        repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
+        let check = || {
+            let r = Repo::discover(repo.root()).unwrap();
+            let r = r.gix();
+            assert_eq!(all_branches(r).unwrap(), ["main", "topic", "origin/main"]);
+            assert_eq!(default_branch(r).as_deref(), Some("main"));
+            assert!(!upstream_of(r, "main").unwrap().is_gone);
+            // By ref, by full id, and by abbreviated id.
+            for spec in ["refs/heads/main", &main, &main[..12]] {
+                assert_eq!(resolve_hex(r, spec).as_deref(), Some(main.as_str()));
+            }
+            assert!(is_ancestor(r, "refs/heads/main", "refs/heads/topic"));
+            assert!(!is_ancestor(r, "refs/heads/topic", "refs/heads/main"));
+            assert!(is_ancestor(r, &main[..12], "topic"));
+            // An abbreviation composes, and what does not exist is still absent.
+            let parent = format!("{}~1", resolve_hex(r, "topic").unwrap().split_at(12).0);
+            assert_eq!(resolve_hex(r, &parent).as_deref(), Some(main.as_str()));
+            let absent = "0123456789abcdef".repeat(4);
+            for spec in ["refs/heads/nope", "nope", "-q", &absent[..12], &absent] {
+                assert_eq!(resolve_hex(r, spec), None, "{spec}");
+            }
+        };
+        check();
+        // The same answers from packed refs, packed objects, and a commit-graph.
+        repo.pack_everything();
+        check();
     }
 }

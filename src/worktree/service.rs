@@ -2407,4 +2407,85 @@ mod tests {
         config.default_base = Some("trunk".into());
         assert_eq!(resolve_base(&r, &config, None), ("trunk".into(), false));
     }
+
+    #[test]
+    fn a_sha256_repo_goes_through_the_whole_lifecycle() {
+        let repo = TestRepo::init_sha256();
+        let ws = workspace(&repo);
+        let head = repo.git(&["rev-parse", "HEAD"]).trim().to_string();
+        assert_eq!(head.len(), 64);
+        // The base is a commit id abbreviated the way `wt list` shows it.
+        let mut opts = create_opts("feature/x");
+        opts.base = Some(head[..7].to_string());
+        let created = ws.create(&RealGit, &RealHookRunner, &opts).unwrap();
+        assert_eq!(created.base_ref.as_deref(), Some(&head[..7]));
+        assert!(ws.read_meta("feature/x").unwrap().created_by_wt);
+        give_upstream(&repo, "feature/x");
+
+        let row = row_for(&ws, "feature/x");
+        assert_eq!(row.dirty, Some(false));
+        let commit = row.commit.as_ref().unwrap();
+        assert_eq!(commit.hash, head[..7]);
+        assert_eq!(commit.subject, "init");
+
+        // The guards still see uncommitted work, and removal still works.
+        std::fs::write(created.path.join("README.md"), "edited\n").unwrap();
+        let dirty = row_for(&ws, "feature/x");
+        assert_eq!(dirty.dirty, Some(true));
+        let opts = RemoveOptions {
+            no_hooks: true,
+            force_branch: true,
+            ..Default::default()
+        };
+        assert!(ws.remove(&RealGit, &RealHookRunner, &dirty, &opts).is_err());
+        repo.git(&["-C", created.path.to_str().unwrap(), "checkout", "-q", "."]);
+        let clean = row_for(&ws, "feature/x");
+        let removed = ws.remove(&RealGit, &RealHookRunner, &clean, &opts).unwrap();
+        assert!(removed.branch_deleted);
+        assert!(!created.path.exists());
+    }
+
+    // Prune is a CLI command built on this service, so its SHA-256 coverage
+    // only compiles where it does.
+    #[cfg(feature = "cli")]
+    #[test]
+    fn prune_removes_only_merged_work_in_a_sha256_repo() {
+        let repo = TestRepo::init_sha256();
+        let ws = workspace(&repo);
+        for branch in ["landed", "wip"] {
+            let path = ws
+                .create(&RealGit, &RealHookRunner, &create_opts(branch))
+                .unwrap()
+                .path;
+            let dir = path.to_str().unwrap();
+            std::fs::write(path.join(format!("{branch}.txt")), "1\n").unwrap();
+            repo.git(&["-C", dir, "add", "-A"]);
+            repo.git(&["-C", dir, "commit", "-q", "-m", branch]);
+        }
+        // A squash merge: found by content, not by ancestry.
+        repo.git(&["merge", "-q", "--squash", "landed"]);
+        repo.git(&["commit", "-q", "-m", "squash landed"]);
+
+        let mut t = crate::testutil::test_cx(&[], repo.root().to_str().unwrap());
+        t.cx.assume_yes = true;
+        let args = crate::cli::PruneArgs {
+            merged: true,
+            gone: false,
+            pushed: false,
+            all: false,
+            locked: false,
+            no_fetch: true,
+            dry_run: false,
+            force: false,
+        };
+        crate::commands::prune::run(&mut t.cx, &args, false).unwrap();
+        let left: Vec<_> = ws
+            .enumerate(&RealGit)
+            .unwrap()
+            .into_iter()
+            .filter_map(|w| w.branch)
+            .collect();
+        assert_eq!(left, ["main", "wip"], "{}", t.err.contents());
+        assert!(repo.git(&["branch", "--list", "landed"]).trim().is_empty());
+    }
 }
