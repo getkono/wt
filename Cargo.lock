@@ -2064,7 +2064,7 @@ dependencies = [
 
 [[package]]
 name = "kono-wt"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "assert_cmd",
  "clap",

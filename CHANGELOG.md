@@ -11,6 +11,17 @@ release. See [RELEASING.md](RELEASING.md) for the process.
 
 ## [Unreleased]
 
+## [1.11.0](https://github.com/getkono/wt/compare/v1.10.0...v1.11.0) - 2026-12-24
+
+### Added
+
+- support repositories using the SHA-256 object format ([#138](https://github.com/getkono/wt/pull/138))
+
+### Other
+
+- Merge branch 'master' of github.com:getkono/wt
+- remove redundant homepage from Cargo.toml
+
 ## [1.10.0](https://github.com/getkono/wt/compare/v1.9.0...v1.10.0) - 2026-11-12
 
 ### Added
