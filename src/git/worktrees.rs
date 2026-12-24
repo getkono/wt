@@ -370,4 +370,16 @@ mod tests {
         assert!(wts[0].is_main);
         assert_eq!(wts[0].branch.as_deref(), Some("main"));
     }
+
+    #[test]
+    fn enumerates_a_sha256_repo_with_full_ids() {
+        let repo = TestRepo::init_sha256();
+        repo.add_worktree("feature/x", "../wt-x");
+        let head = repo.git(&["rev-parse", "HEAD"]).trim().to_string();
+        assert_eq!(head.len(), 64);
+        let wts = enumerate(&RealGit, repo.root()).unwrap();
+        assert_eq!(wts.len(), 2);
+        assert_eq!(wts[1].branch.as_deref(), Some("feature/x"));
+        assert!(wts.iter().all(|w| w.head.as_deref() == Some(head.as_str())));
+    }
 }
