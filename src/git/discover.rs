@@ -95,4 +95,16 @@ mod tests {
     fn canon(p: &Path) -> PathBuf {
         std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
     }
+
+    #[test]
+    fn discovers_a_sha256_repo_and_its_linked_worktree() {
+        let repo = TestRepo::init_sha256();
+        repo.add_worktree("feature/x", "../wt-x");
+        let linked = repo.root().parent().unwrap().join("wt-x");
+        for dir in [repo.root(), linked.as_path()] {
+            let r = Repo::discover(dir).unwrap();
+            assert_eq!(r.gix().object_hash(), gix::hash::Kind::Sha256);
+            assert_eq!(canon(&r.current_workdir().unwrap()), canon(dir));
+        }
+    }
 }

@@ -18,7 +18,8 @@ brew install getkono/tap/wt     # Homebrew
 ```
 
 Needs `git` ≥ 2.20, plus an authenticated [`gh` CLI](https://cli.github.com) for
-`wt pr` and `wt issue`; everything else works offline.
+`wt pr` and `wt issue`; everything else works offline. Both SHA-1 and SHA-256
+repositories work (SHA-256 needs `git` ≥ 2.29).
 
 Then add the shell integration, which lets `wt` change your directory and gives
 completions of real worktree, branch, and PR names:

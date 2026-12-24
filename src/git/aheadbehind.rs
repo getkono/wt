@@ -228,4 +228,24 @@ mod tests {
                 .is_empty()
         );
     }
+
+    #[test]
+    fn counts_and_recoverable_tips_in_a_sha256_repo() {
+        let repo = TestRepo::init_sha256();
+        repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        repo.write("a.txt", "1\n");
+        repo.commit_all("c1");
+        assert_eq!(
+            ahead_behind(
+                &RealGit,
+                repo.root(),
+                "refs/remotes/origin/main",
+                "refs/heads/main",
+            )
+            .unwrap(),
+            (1, 0)
+        );
+        assert!(!recoverable(&repo, "main", &[]));
+        assert!(recoverable(&repo, "main~1", &[]));
+    }
 }
