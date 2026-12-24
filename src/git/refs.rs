@@ -472,4 +472,19 @@ mod tests {
         repo.pack_everything();
         check();
     }
+
+    #[test]
+    fn resolves_an_abbreviated_id_in_a_bare_sha256_repo() {
+        // With no working tree, `git` has to run from the git dir instead.
+        let source = TestRepo::init_sha256();
+        let head = source.git(&["rev-parse", "HEAD"]).trim().to_string();
+        source.git(&["clone", "-q", "--bare", ".", "../bare.git"]);
+        let bare = source.root().with_file_name("bare.git");
+        let r = Repo::discover(&bare).unwrap();
+        assert!(r.is_bare());
+        assert_eq!(
+            resolve_hex(r.gix(), &head[..12]).as_deref(),
+            Some(head.as_str())
+        );
+    }
 }
