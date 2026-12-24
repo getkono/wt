@@ -6,7 +6,6 @@ description = "A single-binary CLI + TUI for managing Git worktrees and their Gi
 authors = ["Justin Chung"]
 license = "MIT"
 repository = "https://github.com/getkono/wt"
-homepage = "https://github.com/getkono/wt"
 readme = "README.md"
 keywords = ["git", "worktree", "cli", "tui", "productivity"]
 categories = ["command-line-utilities", "development-tools"]
