@@ -38,7 +38,7 @@ Add these under **Settings → Secrets and variables → Actions**:
 | Secret | Required? | Purpose |
 | --- | --- | --- |
 | `HOMEBREW_TAP_TOKEN` | **Yes**, for Homebrew | A token (fine-grained PAT or classic with `repo`/`contents:write`) that can **push to `getkono/homebrew-tap`**. Without it, the `update-tap` job logs a notice and skips — the release itself still succeeds. |
-| `RELEASE_PLZ_TOKEN` | Optional | A PAT used by release-plz instead of the built-in `GITHUB_TOKEN`. Needed only so that **CI runs on the release PR** (the built-in token can't trigger workflows) and so the Release shows the maintainer as author. Binaries and the tap work without it. |
+| `RELEASE_APP_PRIVATE_KEY` | **Yes**, for the release PR | Private key of the release GitHub App, which opens the release PR so that **CI runs on it** (the built-in token can't trigger workflows). The app is installed on this repository only, with Contents and Pull requests write, and its client ID is the `RELEASE_APP_CLIENT_ID` repository variable. Publishing, binaries and the tap work without it. |
 | `CARGO_REGISTRY_TOKEN` | **No** | Not needed: the release job publishes to crates.io via [Trusted Publishing](#cratesio-publishing) (OIDC), so there is no long-lived registry token. |
 
 The previously documented `SENDIT_DEPLOY_KEY` is **no longer needed**: `sendit`
