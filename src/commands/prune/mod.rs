@@ -30,6 +30,7 @@ use assess::{Assessor, Block, MergeTargets, PrProof, Subject, Verdict};
 
 /// Selects and removes prune candidates after confirmation (spec §7/§12).
 pub(crate) fn run(cx: &mut Cx, args: &PruneArgs, json: bool) -> Result<u8> {
+    let args = &args.expanded();
     if !args.includes_merged() && !args.includes_gone() && !args.includes_pushed() {
         return Err(Error::usage(
             "prune requires --merged, --gone, --pushed, or --all",
@@ -758,6 +759,7 @@ mod tests {
             no_fetch: false,
             dry_run,
             force,
+            purge: false,
         }
     }
 
@@ -1997,6 +1999,34 @@ mod tests {
         assert!(!err.contains("could not"), "{err}");
         assert!(!worktree_listed(&repo, "agent"));
         assert!(!has_branch(&repo, "agent"));
+    }
+
+    #[test]
+    fn purge_removes_dirty_and_locked_worktrees_without_prompting() {
+        let repo = TestRepo::init();
+        make_wt(&repo, "dirty-wt");
+        std::fs::write(wt_dir(&repo, "dirty-wt").join("README.md"), "dirty\n").unwrap();
+        make_wt(&repo, "locked-wt");
+        let locked = wt_dir(&repo, "locked-wt");
+        repo.git(&["worktree", "lock", locked.to_str().unwrap()]);
+        let purge = |dry_run| PruneArgs {
+            purge: true,
+            ..prune_args(false, false, dry_run, false)
+        };
+
+        let out = report(&repo, &purge(true));
+        for name in ["dirty-wt", "locked-wt"] {
+            assert!(out.contains(name), "{out}");
+            assert!(worktree_listed(&repo, name));
+        }
+
+        // Neither `-y` nor canned input: a prompt would read "" and abort.
+        let (_, err) = report_both(&repo, &purge(false));
+        assert!(!err.contains("Proceed?"), "{err}");
+        for name in ["dirty-wt", "locked-wt"] {
+            assert!(!worktree_listed(&repo, name), "{err}");
+            assert!(!has_branch(&repo, name), "{err}");
+        }
     }
 
     #[test]

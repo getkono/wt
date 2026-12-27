@@ -192,7 +192,7 @@ pub(crate) struct CheckoutArgs {
     #[arg(long = "no-switch")]
     pub(crate) no_switch: bool,
     /// Discard uncommitted changes and switch anyway.
-    #[arg(long)]
+    #[arg(short = 'f', long)]
     pub(crate) force: bool,
     /// Run `<COMMAND>` in the worktree once the checkout is complete. `wt` exits
     /// with the command's status. Requires shell integration to also `cd`.
@@ -330,11 +330,11 @@ pub(crate) struct RemoveArgs {
     /// Worktree query to remove.
     pub(crate) query: String,
     /// Remove even when dirty or with unpushed work (work may be lost).
-    #[arg(long)]
+    #[arg(short = 'f', long)]
     pub(crate) force: bool,
     /// Remove even when the worktree is locked (`git worktree remove --force
     /// --force`). Separate from `--force`, which does not override a lock.
-    #[arg(long)]
+    #[arg(short = 'l', long)]
     pub(crate) locked: bool,
     /// Always keep the local branch.
     #[arg(long = "keep-branch")]
@@ -348,11 +348,11 @@ pub(crate) struct RemoveArgs {
 #[derive(Debug, Args)]
 pub(crate) struct DropArgs {
     /// Remove even when dirty or with unpushed work (work may be lost).
-    #[arg(long)]
+    #[arg(short = 'f', long)]
     pub(crate) force: bool,
     /// Remove even when the worktree is locked (`git worktree remove --force
     /// --force`). Separate from `--force`, which does not override a lock.
-    #[arg(long)]
+    #[arg(short = 'l', long)]
     pub(crate) locked: bool,
     /// Skip the pre-remove hook.
     #[arg(long = "no-hooks")]
@@ -360,7 +360,7 @@ pub(crate) struct DropArgs {
 }
 
 /// Arguments for `wt prune`.
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 pub(crate) struct PruneArgs {
     /// Include worktrees (detached ones too) and branches merged into the default
     /// branch (local or its `origin` tracking ref), by ancestry or by content — a
@@ -386,7 +386,7 @@ pub(crate) struct PruneArgs {
     pub(crate) all: bool,
     /// Also remove locked worktrees (`git worktree remove --force --force`).
     /// Without it they are listed and skipped.
-    #[arg(long)]
+    #[arg(short = 'l', long)]
     pub(crate) locked: bool,
     /// Stay offline: trust the last fetch instead of running
     /// `git fetch --all --prune` first, and skip the merged pull request proof
@@ -400,11 +400,27 @@ pub(crate) struct PruneArgs {
     /// work exists nowhere else, orphaning those commits (implies `--yes`).
     /// Never overrides a lock or an in-progress rebase, merge, cherry-pick,
     /// revert, or bisect.
-    #[arg(long)]
+    #[arg(short = 'f', long)]
     pub(crate) force: bool,
+    /// Remove everything prune can: the same as `--all --force --locked`. Does
+    /// not prompt, and uncommitted changes and commits that exist nowhere else
+    /// are lost. Preview it with `--dry-run`.
+    #[arg(short = 'A', long)]
+    pub(crate) purge: bool,
 }
 
 impl PruneArgs {
+    /// These arguments with `--purge` spelled out as the `--all`, `--force`, and
+    /// `--locked` it stands for, so nothing downstream has to know about it.
+    pub(crate) fn expanded(&self) -> Self {
+        Self {
+            all: self.all || self.purge,
+            force: self.force || self.purge,
+            locked: self.locked || self.purge,
+            ..self.clone()
+        }
+    }
+
     /// Whether merged candidates are selected (`--merged` or `--all`).
     pub(crate) fn includes_merged(&self) -> bool {
         self.merged || self.all
@@ -931,6 +947,56 @@ mod tests {
         let locked = prune(&["prune", "-a", "--locked"]);
         assert!(locked.locked && !locked.force);
         assert!(!prune(&["prune", "-a"]).locked);
+    }
+
+    #[test]
+    fn force_and_locked_have_short_forms() {
+        // (force, locked) as parsed.
+        let flags = |args: &[&str]| match parse(args).unwrap().command {
+            Some(Command::Remove(a)) => (a.force, a.locked),
+            Some(Command::Drop(a)) => (a.force, a.locked),
+            Some(Command::Prune(a)) => (a.force, a.locked),
+            _ => panic!("unexpected command for {args:?}"),
+        };
+        for base in [&["remove", "x"][..], &["drop"], &["prune", "-a"]] {
+            let with = |flag| flags(&[base, &[flag]].concat());
+            // Neither override implies the other.
+            assert_eq!(with("-f"), (true, false), "{base:?}");
+            assert_eq!(with("-l"), (false, true), "{base:?}");
+            assert_eq!(with("-fl"), (true, true), "{base:?}");
+            assert_eq!(flags(base), (false, false), "{base:?}");
+        }
+        match parse(&["checkout", "x", "-f"]).unwrap().command {
+            Some(Command::Checkout(a)) => assert!(a.force),
+            _ => panic!("expected checkout"),
+        }
+    }
+
+    #[test]
+    fn prune_purge_expands_to_all_force_and_locked() {
+        let prune = |args: &[&str]| match parse(args).unwrap().command {
+            Some(Command::Prune(a)) => a.expanded(),
+            _ => panic!("expected prune for {args:?}"),
+        };
+        for args in [
+            &["prune", "-A"][..],
+            &["prune", "--purge"],
+            &["prune", "-afl"],
+        ] {
+            let a = prune(args);
+            assert!(a.all && a.force && a.locked, "{args:?}");
+            assert!(!a.dry_run && !a.no_fetch, "{args:?}");
+        }
+        // The other flags survive the expansion.
+        let a = prune(&["prune", "-A", "--dry-run", "--no-fetch"]);
+        assert!(a.all && a.dry_run && a.no_fetch);
+        // Without it, expansion turns nothing on.
+        let a = prune(&["prune", "-a"]);
+        assert!(a.all && !a.force && !a.locked);
+        let a = prune(&["prune", "-f"]);
+        assert!(!a.all && a.force && !a.locked);
+        let a = prune(&["prune", "-l"]);
+        assert!(!a.all && !a.force && a.locked);
     }
 
     #[test]
