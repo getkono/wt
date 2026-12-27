@@ -45,10 +45,11 @@ wt new feat/x --start claude    # set up the worktree, then run a command in it
 wt list                         # every worktree, with dirty, ahead/behind, and lock state
 wt drop                         # remove the worktree you're in, keep the branch
 wt prune --all --dry-run        # preview cleaning up merged and stale work
+wt prune -A                     # remove all of that without asking, even if dirty or locked
 ```
 
 `wt --help` lists everything. `remove`, `drop`, and `prune` won't delete
-uncommitted or unpushed work without `--force`.
+uncommitted or unpushed work without `--force` (or `prune -A`, which implies it).
 
 ## Configuration
 

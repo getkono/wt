@@ -2477,6 +2477,7 @@ mod tests {
             no_fetch: true,
             dry_run: false,
             force: false,
+            purge: false,
         };
         crate::commands::prune::run(&mut t.cx, &args, false).unwrap();
         let left: Vec<_> = ws
