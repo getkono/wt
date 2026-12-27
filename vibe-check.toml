@@ -1,0 +1,28 @@
+# vibe-check configuration. Every key is documented by `vibe-check schema`.
+#
+# Side-by-side trial: this mirrors what .github/workflows/ci.yml checks today,
+# nothing more. Checks the existing CI does not run are turned off rather than
+# introduced here; see the replacement issue for the parity checklist.
+version = 1
+
+[rust]
+fmt = true           # mise run format-check
+clippy = true        # mise run lint (cargo clippy --all-targets -- -D warnings)
+test = "cargo"       # mise run test (cargo test, not nextest)
+features = "default" # CI lints and tests the default feature set
+docs = false         # CI does not run rustdoc with warnings denied
+deny = false         # no deny.toml; CI does not run cargo-deny
+advisories = true    # not in CI today; baselined, so only new advisories block
+msrv = false
+semver = false
+powerset = false     # check-core lints/tests two feature subsets, not the powerset
+unused-deps = false
+coverage = 80        # Coverage job: cargo llvm-cov --fail-under-lines 80
+
+[repo]
+commits = "conventional" # Conventional commits job (convco)
+actions = []             # CI runs neither actionlint nor zizmor
+shell = []               # CI does not run shellcheck
+toml = "none"            # CI does not run taplo
+typos = false            # CI does not run typos
+deps = "dependable"      # not in CI today; baselined, so only new advisories block
