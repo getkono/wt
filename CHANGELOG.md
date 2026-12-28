@@ -11,6 +11,12 @@ release. See [RELEASING.md](RELEASING.md) for the process.
 
 ## [Unreleased]
 
+## [1.12.0](https://github.com/getkono/wt/compare/v1.11.0...v1.12.0) - 2026-12-28
+
+### Added
+
+- *(cli)* add -f/-l shorts and prune -A ([#140](https://github.com/getkono/wt/pull/140))
+
 ## [1.11.0](https://github.com/getkono/wt/compare/v1.10.0...v1.11.0) - 2026-12-24
 
 ### Added
